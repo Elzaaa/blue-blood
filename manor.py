@@ -94,6 +94,9 @@ RUNNERS = {  # level -> [(col, row, w, h)] long carpet runners
 CHANDELIERS = {"ground": [(20, 7), (20, 15)], "upper": [(10, 10), (20, 10), (30, 10)], "service": [],
                "garden": [(20, 5), (7, 5), (24, 15)], "story": [(10, 16), (30, 16), (50, 16)]}
 
+for _table in (DECOR, RUGS, RUNNERS, CHANDELIERS):     # the horror nights use the story manor
+    _table["horror"] = _table["story"]
+
 
 def level():
     return logic.LEVEL["name"]

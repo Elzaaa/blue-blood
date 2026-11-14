@@ -213,7 +213,18 @@ STORY = dict(
     snacks=[(6, 10), (22, 11), (40, 3), (56, 12), (16, 30), (31, 30), (55, 17)],
 )
 
-LEVELS = {spec["name"]: spec for spec in (GROUND, UPPER, SERVICE, GARDEN, STORY)}
+# The horror nights: the same manor late at night, but the back door in the kitchen is locked
+# three ways, and Janis and/or Yolanta are hunting for you.
+HORROR = dict(
+    STORY, name="horror", title="The Manor, Late at Night",
+    furniture=[it for it in STORY["furniture"] if it[1:3] not in ((1, 1), (4, 1), (8, 1))]
+    + [("k", 1, 1, 2, 1), ("o", 3, 1, 2, 1), ("k", 9, 1, 2, 1)],
+    front_door=[(6, 0), (7, 0)],          # the back door (out to the garden)
+    start=(52, 29),                       # the master bedroom
+)
+del HORROR["carrier"]
+
+LEVELS = {spec["name"]: spec for spec in (GROUND, UPPER, SERVICE, GARDEN, STORY, HORROR)}
 PLAYABLE = ["ground", "upper", "service", "garden"]      # random locations for the 2-player match
 for _spec in LEVELS.values():
     _spec["furniture"] = [it if len(it) == 5 else (*it, 1, 1) for it in _spec["furniture"]]

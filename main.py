@@ -39,7 +39,7 @@ PLAYER = ["Player 1", "Player 2"]
 # False: each player keeps their side of the keyboard and the keys swap with the roles.
 CONTROLS = {"follow_role": True}
 TIMERS = [90, 180, None]               # round length options; None = no timer
-SETTINGS = {"timer": 90}
+SETTINGS = {"timer": 90, "nightmare": False}
 
 
 def timer_label(t):
@@ -52,6 +52,8 @@ PINK = (240, 140, 180)
 # --- the manor is drawn in manor.py ---------------------------------------
 import manor  # noqa: E402
 import story  # noqa: E402
+import horror  # noqa: E402
+import sfx  # noqa: E402
 import net  # noqa: E402
 from manor import DOOR_C, DOOR_D, GOLD, build_background, draw_fire  # noqa: E402
 
@@ -544,6 +546,58 @@ def online_input(held, keys):
             "act": any(k in keys for k in ONLINE_ACT), "summon": any(k in keys for k in ONLINE_PERK)}
 
 
+def dist_xy(b, x, y):
+    return math.hypot(b.x - x, b.y - y)
+
+
+def draw_thing(surf, key, x, y, scale=1.0, dim=False):
+    """The three things that open the back door: a brass key, an oil can, a door knob."""
+    x, y = int(x), int(y)
+    gold, gold_d = ((206, 172, 96), (130, 100, 50)) if not dim else ((96, 86, 80), (60, 54, 52))
+    s = scale
+    if key == "key":
+        pygame.draw.circle(surf, gold_d, (x - int(6 * s), y - int(6 * s)), int(6 * s))
+        pygame.draw.circle(surf, gold, (x - int(6 * s), y - int(6 * s)), int(5 * s))
+        pygame.draw.circle(surf, gold_d, (x - int(6 * s), y - int(6 * s)), max(1, int(2 * s)))
+        pygame.draw.line(surf, gold_d, (x - int(2 * s), y - int(4 * s)), (x + int(8 * s), y + int(4 * s)), max(2, int(4 * s)))
+        pygame.draw.line(surf, gold, (x - int(2 * s), y - int(4 * s)), (x + int(8 * s), y + int(4 * s)), max(1, int(2 * s)))
+        pygame.draw.line(surf, gold, (x + int(5 * s), y + int(2 * s)), (x + int(3 * s), y + int(6 * s)), max(1, int(2 * s)))
+        pygame.draw.line(surf, gold, (x + int(8 * s), y + int(4 * s)), (x + int(6 * s), y + int(8 * s)), max(1, int(2 * s)))
+    elif key == "oil":
+        body, dark = ((150, 70, 60), (90, 40, 34)) if not dim else ((90, 80, 80), (60, 54, 52))
+        pygame.draw.rect(surf, dark, (x - int(7 * s), y - int(7 * s), int(13 * s), int(11 * s)), border_radius=3)
+        pygame.draw.rect(surf, body, (x - int(6 * s), y - int(6 * s), int(11 * s), int(9 * s)), border_radius=3)
+        pygame.draw.line(surf, gold_d, (x + int(4 * s), y - int(4 * s)), (x + int(11 * s), y - int(11 * s)), max(1, int(2 * s)))
+        pygame.draw.arc(surf, dark, (x - int(8 * s), y - int(13 * s), int(10 * s), int(10 * s)), 0.3, 2.8, max(1, int(2 * s)))
+    else:
+        pygame.draw.circle(surf, gold_d, (x, y - int(2 * s)), int(8 * s))
+        pygame.draw.circle(surf, gold, (x, y - int(2 * s)), int(6 * s))
+        pygame.draw.circle(surf, (250, 230, 170) if not dim else (120, 110, 100),
+                           (x - int(2 * s), y - int(4 * s)), max(1, int(2 * s)))
+        pygame.draw.rect(surf, gold_d, (x - int(2 * s), y + int(5 * s), int(4 * s), int(4 * s)))
+
+
+def draw_exit(surf, g, t):
+    """The back door's three locks, shown over the darkness so you always know where to go."""
+    (c0, r0), (c1, _) = g.door_cells[0], g.door_cells[-1]
+    x0, x1 = c0 * TILE, (c1 + 1) * TILE
+    y = r0 * TILE + HUD_H
+    free = all(g.locks.values())
+    if free:
+        glow = pygame.Surface((x1 - x0 + 40, 60), pygame.SRCALPHA)
+        pygame.draw.ellipse(glow, (160, 255, 160, 70 + int(40 * math.sin(t * 5))), glow.get_rect())
+        surf.blit(glow, (x0 - 20, y - 10))
+    pygame.draw.rect(surf, (90, 60, 40), (x0 + 3, y + 3, x1 - x0 - 6, TILE - 3), 2)
+    for i, (k, _) in enumerate(horror.THINGS):
+        cx = x0 + 12 + i * 20
+        done = g.locks[k]
+        pygame.draw.rect(surf, (40, 30, 30), (cx - 8, y + 8, 16, 18), border_radius=3)
+        if done:
+            pygame.draw.lines(surf, (130, 240, 130), False, [(cx - 5, y + 17), (cx - 1, y + 21), (cx + 6, y + 12)], 2)
+        else:
+            draw_thing(surf, k, cx, y + 18, 0.6, dim=True)
+
+
 # --- rendering --------------------------------------------------------------
 class Renderer:
     def __init__(self, window):
@@ -579,6 +633,12 @@ class Renderer:
         self.tap_t = 0.0      # Walter pawing at the carrier door
         self.viewer = None    # online: "cat" or "fox" (whose eyes we see the dark through)
         self.night = 238      # how dark the darkness is (stories use a softer night)
+        self.rings = []       # horror: noise ripples [x, y, radius, life]
+        self.subs = []        # horror: what the hunters say [who, line, life]
+        self.beat_t = 0.0
+        self.step_t = {}
+        self._vignette = None
+        self.sound_on = False  # sounds are used in the horror nights
         self.fish_icon = pygame.transform.scale(self.spr["fish"], (18, 10))
         self.fish_icon_dim = self.fish_icon.copy()
         self.fish_icon_dim.set_alpha(60)
@@ -644,8 +704,12 @@ class Renderer:
         self.fx.items.clear()
         self.popups.clear()
         self.trail.clear()
+        self.rings.clear()
+        self.subs.clear()
 
     def handle_events(self, g):
+        if isinstance(g, horror.HorrorGame):
+            self.horror_events(g)
         for kind, x, y in g.events:
             if kind == "break":
                 self.fx.burst(x, y, (150, 86, 40), 22, 160, 0.8, 4)
@@ -976,18 +1040,30 @@ class Renderer:
         camx, camy = int(self.cam[0]), int(self.cam[1])
         canvas = self.screen
         self.screen, self.text_offset = self.world, (-camx, -camy)
-        self.viewer, self.night = g.player, 205
+        scary = isinstance(g, horror.HorrorGame)
+        self.viewer, self.night = g.player, (246 if scary else 205)
+        self.sound_on = scary
+        if scary and g.scare <= 0:
+            self.horror_audio(g, dt)
         self.draw_world(g, STORY_MATCH, dt)
         self.screen, self.text_offset = canvas, (0, 0)
         self.viewer, self.night = None, 238
         canvas.fill((20, 16, 24))
         canvas.blit(self.world, (0, HUD_H), area=pygame.Rect(camx, camy + HUD_H, W, view_h))
-        self.draw_minimap(g, camx, camy)
-        self.draw_story_hud(g)
+        if scary:
+            self.draw_vignette(g)
+            self.draw_horror_minimap(g, camx, camy)
+            self.draw_horror_hud(g)
+            self.draw_subtitles(dt)
+            if g.scare > 0:
+                self.draw_scare(g)
+        else:
+            self.draw_minimap(g, camx, camy)
+            self.draw_story_hud(g)
         if g.result:
-            self.draw_story_end(g)
+            self.draw_horror_end(g) if scary else self.draw_story_end(g)
         elif g.countdown > 0:
-            self.draw_story_intro(g)
+            self.draw_horror_intro(g) if scary else self.draw_story_intro(g)
         elif state == "pause":
             self.overlay()
             self.text("PAUSED", self.f_big, (255, 255, 255), center=(W // 2, H // 2 - 10))
@@ -1051,24 +1127,384 @@ class Renderer:
         scr = self.screen
         scr.blit(self.bg, (0, HUD_H))
         self.overlay(170)
-        self.text("STORIES", self.f_title, (120, 160, 255), center=(W // 2, 70))
+        self.text("STORIES", self.f_title, (120, 160, 255), center=(W // 2, 62))
         self.text("Play alone: one night in the manor, about five minutes.", self.f_small,
-                  (226, 222, 214), center=(W // 2, 124))
-        cards = [("cat", "DI'S NIGHT RAID", CAT_COL, ["You are Di the kitten.", "Steal 5 treasures for your nest",
-                                                     "before dawn. Don't get caught!"]),
-                 ("fox", "WALTER'S GOOD BOY", FOX_COL, ["You are Walter the fox.", "Catch the stray kitten 3 times",
-                                                       "and don't make a mess."])]
-        for i, (key, title, col, lines) in enumerate(cards):
-            rect = pygame.Rect(W // 2 - 520 + i * 540, 170, 500, 330)
+                  (226, 222, 214), center=(W // 2, 112))
+        red = (220, 70, 70)
+        cards = [
+            ("cat", None, "DI'S NIGHT RAID", CAT_COL, ["You are Di the kitten.", "Steal 5 treasures for", "your nest before dawn."]),
+            ("fox", None, "WALTER'S GOOD BOY", FOX_COL, ["You are Walter the fox.", "Catch the stray kitten", "3 times. And no mess!"]),
+            ("fox", "janis", "BATH TIME", red, ["Janis has run a bath...", "You are Walter: find 3 things", "and sneak out the back door."]),
+            ("cat", "yolanta", "DRESS-UP", red, ["Yolanta has a bonnet ready...", "You are Di: find 3 things", "and sneak out the back door."]),
+        ]
+        cw, gap = 290, 16
+        x0 = (W - (4 * cw + 3 * gap)) // 2
+        for label, i0 in (("ADVENTURE", 0), ("HORROR", 2)):
+            cx = x0 + i0 * (cw + gap) + cw + gap // 2
+            self.text(label, self.f_small, (150, 170, 240) if i0 == 0 else red, center=(cx, 150))
+        for i, (pet, hunter, title, col, lines) in enumerate(cards):
+            rect = pygame.Rect(x0 + i * (cw + gap), 166, cw, 330)
             self.panel(rect, col if i == sel else (90, 84, 100))
-            img = self.spr[key][1 if key == "cat" else -1][int(self.t * 6) % 2]
-            img = pygame.transform.scale(img, (img.get_width() * 3, img.get_height() * 3))
-            scr.blit(img, img.get_rect(midbottom=(rect.centerx, rect.y + 130)))
-            self.text(title, self.f_big, col, center=(rect.centerx, rect.y + 168))
+            if hunter:
+                glow = pygame.Surface((cw - 8, 150), pygame.SRCALPHA)
+                pygame.draw.ellipse(glow, (255, 220, 150, 40), (cw // 2 - 90, 10, 180, 140))
+                scr.blit(glow, (rect.x + 4, rect.y + 4))
+                h = self.spr[hunter if hunter == "janis" else "gran"][-1][int(self.t * 3) % 2]
+                h = pygame.transform.scale(h, (h.get_width() * 2, h.get_height() * 2))
+                scr.blit(h, h.get_rect(midbottom=(rect.centerx + 46, rect.y + 146)))
+                p = self.spr[pet][-1][1 + int(self.t * 10) % (len(self.spr[pet][-1]) - 1)]
+                p = pygame.transform.scale(p, (p.get_width() * 2, p.get_height() * 2))
+                scr.blit(p, p.get_rect(midbottom=(rect.centerx - 60, rect.y + 146)))
+            else:
+                img = self.spr[pet][1 if pet == "cat" else -1][int(self.t * 6) % 2]
+                img = pygame.transform.scale(img, (img.get_width() * 3, img.get_height() * 3))
+                scr.blit(img, img.get_rect(midbottom=(rect.centerx, rect.y + 146)))
+            self.text(title, self.f_mid, col, center=(rect.centerx, rect.y + 178))
             for j, ln in enumerate(lines):
-                self.text(ln, self.f_small, (226, 222, 214), center=(rect.centerx, rect.y + 214 + j * 28))
+                self.text(ln, self.f_tiny, (226, 222, 214), center=(rect.centerx, rect.y + 214 + j * 26))
             self.key(rect.centerx - 13, rect.bottom - 44, str(i + 1), 28, self.f_mid)
-        self.hints(W // 2, H - 60, [("1", "Di"), ("2", "Walter"), ("Enter", "Play"), ("Esc", "Back")])
+        nm = SETTINGS["nightmare"]
+        self.hints(x0 + 3 * cw + 2 * gap + gap // 2 - cw // 2 + cw // 2, 522,
+                   [("N", "Nightmare, both owners hunt: " + ("ON" if nm else "OFF"))])
+        self.hints(W // 2, H - 52, [("1-4", "Choose"), ("Enter", "Play"), ("Esc", "Back")])
+
+    # --- the horror nights ------------------------------------------------------
+    HUNTER_COL = {"janis": (170, 190, 255), "yolanta": (240, 160, 200)}
+    HUNTER_NAME = {"janis": "Janis", "yolanta": "Yolanta"}
+    RING = {"step": horror.STEP_NOISE, "creak": horror.CREAK_LOUD, "creak_soft": horror.CREAK_SOFT,
+            "door": horror.DOOR_LOUD, "vase": horror.VASE_NOISE, "unlock": horror.UNLOCK_NOISE,
+            "ward": horror.WARD_NOISE}
+
+    def _snd(self, g, name, x, y, vol=1.0):
+        me = g.me
+        d = math.hypot(x - me.x, y - me.y)
+        sfx.play(name, vol * max(0.12, 1 - d / 800), (x - me.x) / 500)
+
+    def horror_events(self, g):
+        for who, line, x, y in g.says:
+            self.subs.append([who, line, 3.2])
+            self.subs = self.subs[-2:]
+        for kind, x, y in g.events:
+            if kind.startswith("noise_"):
+                nk = kind[6:]
+                if nk == "door":
+                    rad = horror.DOOR_SOFT if g.sneaking else horror.DOOR_LOUD
+                else:
+                    rad = self.RING.get(nk, 80)
+                self.rings.append([x, y, rad, 0.7])
+                if nk == "creak":
+                    self.popup("*creak*", x, y - 24, (230, 200, 160))
+                    self._snd(g, "creak", x, y, 0.9)
+                elif nk == "creak_soft":
+                    self._snd(g, "creak", x, y, 0.25)
+            elif kind in ("open", "close"):
+                self._snd(g, "door", x, y, 0.7)
+            elif kind == "crash":
+                self._snd(g, "crash", x, y, 0.9)
+            elif kind == "pickup":
+                self.popup("Got it!", x, y - 30, (255, 230, 150))
+                self._snd(g, "pickup", x, y, 0.8)
+            elif kind == "drop":
+                self.popup("put down", x, y - 26, (220, 220, 220))
+            elif kind.startswith("unlock_"):
+                name = {"key": "Unlocked the padlock!", "oil": "Oiled the rusty bolt!", "knob": "Put the knob back!"}
+                self.popup(name[kind[7:]], x, y - 6, (160, 240, 160))
+                self.fx.burst(x, y, (255, 230, 150), 20, 110, 0.7, 3)
+                self._snd(g, "unlock", x, y, 0.9)
+            elif kind == "door_free":
+                self.popup("The door is open! GO!", x, y + 20, (255, 236, 140))
+                self._snd(g, "free", x, y, 0.8)
+            elif kind == "locked":
+                left = 3 - sum(g.locks.values())
+                self.popup(f"Locked. {left} more thing{'s' if left > 1 else ''} to find.", x, y + 10, (230, 200, 200))
+            elif kind in ("passage", "ward_in", "ward_out"):
+                self._snd(g, "whoosh", x, y, 0.35)
+            elif kind == "scare":
+                sfx.play("sting", 1.0)
+                self.shake = 0.6
+            elif kind == "spotted":
+                self._snd(g, "door", x, y, 0.5)
+            elif kind == "wake":
+                left = g.lives
+                self.popup(f"{left} chance{'s' if left > 1 else ''} left", x, y - 40, (255, 200, 160))
+            elif kind == "story_end" and g.result and g.result["win"]:
+                sfx.play("free", 1.0)
+        g.events = [e for e in g.events if not e[0].startswith(("noise_", "unlock_", "pickup", "wake", "drop"))]
+
+    def horror_audio(self, g, dt):
+        """Footsteps of the hunters (louder when close, from the left or right) and your heartbeat."""
+        me = g.me
+        for h in g.hunters:
+            n = h.n
+            d = math.hypot(n.x - me.x, n.y - me.y)
+            t = self.step_t.get(id(n), 0.0) - dt
+            if n.moving and d < 480 and t <= 0:
+                t = 0.28 if h.state == "chase" else 0.45
+                vol = (1 - d / 480) * (0.9 if g._sees(n, me, 2000) else 0.55)
+                sfx.play("step", vol, (n.x - me.x) / 400)
+            self.step_t[id(n)] = t
+        danger = g.danger()
+        self.danger = danger
+        self.beat_t -= dt
+        if danger > 0.2 and self.beat_t <= 0:
+            self.beat_t = 1.1 - 0.6 * danger
+            sfx.play("heart", 0.25 + 0.6 * danger)
+
+    def horror_darkness(self, g, dark, base):
+        me = g.me
+        lights = [(me, 30)] if me.hidden else [(me, horror.PLAYER_LIGHT)]   # in a wardrobe: just a crack
+        lights += [(h.n, h.cfg["lantern"]) for h in g.hunters]
+        if STYLE["name"] == "manor":
+            lights += [(Spot(*cell_center(c, r + 1)), 50) for c, r in manor.fireplaces()]
+        steps = 6
+        for i in range(steps):
+            a = int(base * (steps - 1 - i) / steps)
+            for b, rad in lights:
+                pygame.draw.circle(dark, (5, 5, 15, a), (int(b.x), int(b.y)), int(rad * (1 - i / steps * 0.6)))
+        for h in g.hunters:                               # their lanterns light up where they look
+            pts = self.view_cone(g, h.n, h.cfg["sight"] * 0.8)
+            xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+            box = pygame.Rect(int(min(xs)) - 2, int(min(ys)) - 2, int(max(xs) - min(xs)) + 4, int(max(ys) - min(ys)) + 4)
+            if box.w < 4 or box.h < 4:
+                continue
+            cone = pygame.Surface(box.size, pygame.SRCALPHA)
+            cone.fill((5, 5, 15, 255))
+            chase = h.state == "chase"
+            pygame.draw.polygon(cone, (5, 5, 15, base - (95 if chase else 75)), [(x - box.x, y - box.y) for x, y in pts])
+            dark.blit(cone, box.topleft, special_flags=pygame.BLEND_RGBA_MIN)
+        self.screen.blit(dark, (0, HUD_H))
+
+    def view_cone(self, g, n, reach):
+        pts = [(n.x, n.y)]
+        a0 = math.atan2(n.hy, n.hx)
+        M = logic.MAP
+        for i in range(19):
+            a = a0 - horror.CONE + 2 * horror.CONE * i / 18
+            dx, dy = math.cos(a), math.sin(a)
+            d, x, y = 0.0, n.x, n.y
+            while d < reach:
+                d += 8
+                x, y = n.x + dx * d, n.y + dy * d
+                c, r = int(x // TILE), int(y // TILE)
+                if not (0 <= c < logic.COLS and 0 <= r < logic.ROWS):
+                    break
+                ch = M[r][c]
+                if ch == "#" or (ch == "D" and not g.doors[(c, r)].open):
+                    break
+            pts.append((x, y))
+        return pts
+
+    def draw_horror_items(self, g):
+        scr, t = self.screen, self.t
+        me = g.me
+        for c, r in g.creaks:                             # creaky boards: you notice them up close
+            x, y = c * TILE, r * TILE + HUD_H
+            if math.hypot(x + 16 - me.x, y + 16 - HUD_H - me.y) > horror.PLAYER_LIGHT:
+                continue
+            crack = pygame.Surface((TILE, TILE), pygame.SRCALPHA)
+            pygame.draw.line(crack, (40, 26, 16, 120), (4, 11), (28, 11), 2)
+            pygame.draw.line(crack, (40, 26, 16, 120), (6, 22), (26, 22), 2)
+            pygame.draw.lines(crack, (40, 26, 16, 150), False, [(12, 12), (17, 17), (14, 21)])
+            scr.blit(crack, (x, y))
+        for a, b in g.passages:
+            for c in (a, b):
+                x, y = cell_center(*c)
+                k = 2 + int(2 * (1 + math.sin(t * 3 + c[0])))
+                py = int(y) + HUD_H - 14
+                pygame.draw.line(scr, (255, 230, 150), (int(x) - k, py), (int(x) + k, py))
+                pygame.draw.line(scr, (255, 230, 150), (int(x), py - k), (int(x), py + k))
+        for th in g.things:
+            if th.state == "floor":
+                draw_thing(scr, th.key, th.x, th.y + HUD_H + 2)
+
+    def draw_horror_marks(self, g, dt):
+        scr, t = self.screen, self.t
+        me = g.me
+        for th in g.things:                               # a faint glint now and then
+            if th.state == "floor" and dist_xy(me, th.x, th.y) < 330 and (t + th.x * 0.01) % 2.4 < 0.25:
+                k = 3 + int(3 * math.sin(((t + th.x * 0.01) % 2.4) / 0.25 * math.pi))
+                x, y = int(th.x), int(th.y) + HUD_H - 4
+                pygame.draw.line(scr, (255, 240, 190), (x - k, y), (x + k, y))
+                pygame.draw.line(scr, (255, 240, 190), (x, y - k), (x, y + k))
+        draw_exit(scr, g, t)
+        if g.carried and not me.hidden:
+            draw_thing(scr, g.carried.key, me.x, me.y + HUD_H - 30 + math.sin(t * 6) * 2)
+        for h in g.hunters:
+            n = h.n
+            if h.state == "chase":
+                self.text("!", self.f_big, (255, 80, 70), center=(int(n.x), int(n.y) + HUD_H - 48))
+            elif h.alert > 0.05 or h.state in ("investigate", "check"):
+                self.text("?", self.f_big, (255, 230, 120), center=(int(n.x), int(n.y) + HUD_H - 48))
+        if me.hidden:
+            self.text("hiding", self.f_tiny, (200, 200, 220), center=(int(me.x), int(me.y) + HUD_H - 46))
+        elif g.sneaking and me.moving:
+            self.text("shh...", self.f_tiny, (190, 200, 230), center=(int(me.x), int(me.y) + HUD_H - 34))
+        for rg in self.rings:                             # how far your noise carries
+            rg[3] -= dt
+            k = 1 - rg[3] / 0.7
+            a = int(140 * rg[3] / 0.7)
+            if a > 0:
+                surf = pygame.Surface((int(rg[2] * 2) + 4, int(rg[2] * 2) + 4), pygame.SRCALPHA)
+                pygame.draw.circle(surf, (230, 230, 255, a), (surf.get_width() // 2, surf.get_height() // 2),
+                                   max(3, int(rg[2] * k)), 2)
+                scr.blit(surf, (int(rg[0]) - surf.get_width() // 2, int(rg[1]) + HUD_H - surf.get_height() // 2))
+        self.rings = [rg for rg in self.rings if rg[3] > 0]
+
+    def draw_vignette(self, g):
+        danger = getattr(self, "danger", 0.0) if g.scare <= 0 else 0.0
+        if danger <= 0.05:
+            return
+        if self._vignette is None:
+            small = pygame.Surface((64, 36), pygame.SRCALPHA)
+            for y in range(36):
+                for x in range(64):
+                    d = math.hypot((x - 31.5) / 32, (y - 17.5) / 18)
+                    small.set_at((x, y), (150, 0, 10, int(255 * max(0.0, min(1.0, (d - 0.68) / 0.45)))))
+            self._vignette = pygame.transform.smoothscale(small, (W, H - HUD_H))
+        pulse = 0.65 + 0.35 * abs(math.sin(self.t * (2.5 + 3 * danger)))
+        self._vignette.set_alpha(int(150 * danger * pulse))
+        self.screen.blit(self._vignette, (0, HUD_H))
+
+    def draw_horror_minimap(self, g, camx, camy):
+        key = (STYLE["name"], logic.LEVEL["name"], "dim")
+        if self._mini_key != key:
+            self._mini_key = key
+            self._mini = pygame.transform.smoothscale(self.bg, (logic.COLS * 4, logic.ROWS * 4))
+            shade_ = pygame.Surface(self._mini.get_size(), pygame.SRCALPHA)
+            shade_.fill((10, 8, 20, 130))
+            self._mini.blit(shade_, (0, 0))
+        mm = self._mini
+        x0, y0 = W - mm.get_width() - 12, HUD_H + 10
+        frame = pygame.Rect(x0 - 4, y0 - 4, mm.get_width() + 8, mm.get_height() + 8)
+        pygame.draw.rect(self.screen, (22, 18, 26), frame, border_radius=6)
+        self.screen.blit(mm, (x0, y0))
+        pygame.draw.rect(self.screen, (236, 230, 216), frame, 1, border_radius=6)
+        k = 4 / TILE
+
+        def dot(x, y, col, r=3):
+            pygame.draw.circle(self.screen, (20, 16, 24), (int(x0 + x * k), int(y0 + y * k)), r + 1)
+            pygame.draw.circle(self.screen, col, (int(x0 + x * k), int(y0 + y * k)), r)
+        pygame.draw.rect(self.screen, (255, 255, 255), (x0 + camx * k, y0 + camy * k, W * k, (H - HUD_H) * k), 1)
+        ex, ey = g.exit
+        dot(ex, ey - 16, (120, 230, 120) if all(g.locks.values()) else (230, 200, 120), 4)
+        for th in g.things:
+            if th.seen and th.state == "floor":
+                dot(th.x, th.y, (255, 220, 110), 2)
+        dot(g.me.x, g.me.y, CAT_COL if g.player == "cat" else FOX_COL, 4)
+
+    def draw_horror_hud(self, g):
+        scr = self.screen
+        pygame.draw.rect(scr, (24, 16, 22), (0, 0, W, HUD_H))
+        pygame.draw.line(scr, (110, 40, 50), (0, HUD_H - 1), (W, HUD_H - 1), 2)
+        scr.blit(self.spr["cat_icon" if g.player == "cat" else "fox_icon"], (10, 8))
+        self.text(g.title, self.f_mid, (230, 90, 90), topleft=(44, 4))
+        if g.nightmare:
+            self.text("NIGHTMARE", self.f_tiny, (255, 120, 120), topleft=(44 + self.f_mid.size(g.title)[0] + 10, 10))
+        for i in range(horror.LIVES):
+            img = self.spr["heart"] if i < g.lives else self.spr["heart_empty"]
+            scr.blit(img, (44 + i * 20, 28))
+        x = 120
+        self.text("door:", self.f_tiny, (190, 180, 200), topleft=(x, 30))
+        for i, (k, _) in enumerate(horror.THINGS):
+            cx, cy = x + 62 + i * 30, 36
+            done = g.locks[k]
+            carried = g.carried is not None and g.carried.key == k
+            pygame.draw.circle(scr, (60, 70, 50) if done else (50, 40, 50), (cx, cy), 11)
+            draw_thing(scr, k, cx, cy + 3, 0.85, dim=not (done or carried))
+            if done:
+                pygame.draw.lines(scr, (130, 240, 130), False, [(cx + 3, cy + 6), (cx + 6, cy + 9), (cx + 12, cy + 1)], 2)
+            elif carried and int(self.t * 4) % 2:
+                pygame.draw.circle(scr, (255, 230, 150), (cx, cy), 13, 1)
+        tl = int(g.elapsed)
+        self.text(f"{tl // 60}:{tl % 60:02d}", self.f_mid, (230, 220, 220), center=(W // 2, HUD_H // 2 + 1))
+        hint = [("WASD", "move"), ("Shift", "sneak"), ("E", "use"), ("M", "sound " + ("off" if sfx.STATE["muted"] else "on"))]
+        x = W - 20
+        for k, label in reversed(hint):
+            w = self.f_tiny.size(label)[0]
+            x -= w
+            self.text(label, self.f_tiny, (210, 206, 200), topleft=(x, 17))
+            kw = 18 if len(k) == 1 else self.f_tiny.size(k)[0] + 14
+            x -= kw + 6
+            self.key(x, 14, k, 18, self.f_tiny)
+            x -= 16
+
+    def draw_subtitles(self, dt):
+        for sb in self.subs:
+            sb[2] -= dt
+        self.subs = [sb for sb in self.subs if sb[2] > 0]
+        for i, (who, line, life) in enumerate(reversed(self.subs)):
+            col = self.HUNTER_COL[who]
+            if life < 0.5:
+                col = tuple(int(c * life * 2) for c in col)
+            self.text(f"{self.HUNTER_NAME[who]}:  “{line}”", self.f_mid, col, center=(W // 2, H - 34 - i * 34))
+
+    def draw_scare(self, g):
+        k = 1 - g.scare / horror.SCARE_TIME
+        self.texts.clear()                                # nothing else on screen now
+        scr = self.screen
+        red = 50 + int(70 * abs(math.sin(self.t * 25))) if k < 0.4 else 34
+        scr.fill((red, 0, 6))
+        key = "janis" if g.scare_by == "janis" else "gran"
+        img = self.spr[key][1][0]
+        head = img.subsurface(pygame.Rect(0, 0, img.get_width(), int(img.get_height() * 0.42)))
+        target = int(H * (0.5 + 0.22 * min(1.0, k * 4)))      # lunges at you
+        sc = target / head.get_height()
+        big = pygame.transform.scale(head, (int(head.get_width() * sc), target))
+        jx, jy = (random.randint(-12, 12), random.randint(-8, 8)) if k < 0.5 else (0, 0)
+        glow = pygame.Surface((big.get_width() + 160, big.get_height() + 160), pygame.SRCALPHA)
+        pygame.draw.ellipse(glow, (255, 210, 150, 50), glow.get_rect())
+        scr.blit(glow, glow.get_rect(center=(W // 2 + jx, H // 2 + 70 + jy)))
+        scr.blit(big, big.get_rect(center=(W // 2 + jx, H // 2 + 70 + jy)))
+        line = g.lines(g.scare_by)["catch"]
+        self.text(line, self.f_huge if len(line) < 14 else self.f_big, (255, 230, 230),
+                  center=(W // 2 + jx // 2, 90 + jy // 2))
+
+    def draw_horror_intro(self, g):
+        self.overlay(150)
+        box = pygame.Rect(W // 2 - 420, H // 2 - 230, 840, 440)
+        red = (220, 70, 70)
+        self.panel(box, red)
+        if g.player == "fox":
+            lines = ["Janis has run a bath, and you are Walter: you would rather not.",
+                     "Get out of the house through the back door in the kitchen."]
+        else:
+            lines = ["Yolanta has a frilly bonnet ready, and you are Di: you would rather not.",
+                     "Get out of the house through the back door in the kitchen."]
+        who = "Janis and Yolanta are" if g.nightmare else ("Janis is" if g.player == "fox" else "Yolanta is")
+        lines += ["It is locked three ways: find the brass key, the oil can and the door knob.",
+                  f"{who} listening. Running, creaky boards, doors and vases make noise.",
+                  "Sneak, hide in wardrobes, use the secret passages. Three chances."]
+        self.text(g.title + ("  (NIGHTMARE)" if g.nightmare else ""), self.f_big, red, center=(W // 2, box.y + 44))
+        for i, ln in enumerate(lines):
+            self.text(ln, self.f_small, (236, 232, 224), center=(W // 2, box.y + 100 + i * 30))
+        self.hints(W // 2, box.y + 268, [("WASD", "move"), ("Shift", "sneak (silent)"), ("E", "pick up, use, hide")])
+        self.hints(W // 2, box.y + 312, [("N", "Nightmare: " + ("ON" if g.nightmare else "OFF")), ("M", "sound")])
+        if int(self.t * 2) % 2:
+            self.text("Press Enter to begin... if you dare", self.f_mid, (255, 230, 120), center=(W // 2, box.bottom - 50))
+
+    def draw_horror_end(self, g):
+        self.overlay(170)
+        res = g.result
+        if res["win"]:
+            msg = "FREE! NO BATH TONIGHT!" if g.player == "fox" else "FREE! NO BONNET TONIGHT!"
+        else:
+            msg = "BATH TIME AFTER ALL..." if g.player == "fox" else "A PRETTY BONNET AFTER ALL..."
+        col = (255, 230, 120) if res["win"] else (230, 160, 160)
+        self.text(msg, self.f_big, col, center=(W // 2, H // 2 - 110))
+        for i in range(3):
+            cx, cy = W // 2 + (i - 1) * 90, H // 2 - 20
+            pts = [(cx + math.cos(-math.pi / 2 + j * math.pi / 5) * (34 if j % 2 == 0 else 15),
+                    cy + math.sin(-math.pi / 2 + j * math.pi / 5) * (34 if j % 2 == 0 else 15)) for j in range(10)]
+            pygame.draw.polygon(self.screen, (20, 16, 24), [(x + 2, y + 3) for x, y in pts])
+            pygame.draw.polygon(self.screen, (255, 210, 80) if i < res["stars"] else (70, 64, 78), pts)
+        tl = int(g.elapsed)
+        stats = [f"locks open: {sum(g.locks.values())}/3", f"caught: {g.caught_n}", f"time: {tl // 60}:{tl % 60:02d}"]
+        if g.nightmare:
+            stats.append("NIGHTMARE")
+        self.text("   ".join(stats), self.f_mid, (236, 232, 224), center=(W // 2, H // 2 + 50))
+        self.text("Stars: get out, never get caught, get out within 5 minutes.", self.f_small, (190, 184, 176),
+                  center=(W // 2, H // 2 + 86))
+        self.hints(W // 2, H // 2 + 124, [("Enter", "Play again"), ("Esc", "Menu")])
 
     def stars(self, x, top):
         for i in range(3):
@@ -1087,6 +1523,9 @@ class Renderer:
         dark = pygame.Surface((logic.COLS * TILE, logic.ROWS * TILE), pygame.SRCALPHA)
         base = self.night
         dark.fill((5, 5, 15, base))
+        if isinstance(g, horror.HorrorGame):
+            self.horror_darkness(g, dark, base)
+            return
         if self.viewer == "cat":                    # online: you only see around yourself
             lights = [] if g.cat.hidden else [(g.cat, 110)]
             if isinstance(g, story.StoryGame):          # Walter's glowing eyes
@@ -1138,7 +1577,7 @@ class Renderer:
                 x, y = v.center
                 scr.blit(self.spr["vase"], self.spr["vase"].get_rect(midbottom=(int(x), int(y) + HUD_H + 4)))
         for i, w in enumerate(g.wardrobes):
-            draw_wardrobe(scr, w, i, self.t, g.cat.hidden)
+            draw_wardrobe(scr, w, i, self.t, g.cat.hidden and not isinstance(g, horror.HorrorGame))
         for b in g.beds:
             draw_pet_bed(scr, b)
         self.tap_t = max(0.0, self.tap_t - dt)
@@ -1177,6 +1616,8 @@ class Renderer:
 
         if isinstance(g, story.StoryGame):
             self.draw_story_items(g)
+        elif isinstance(g, horror.HorrorGame):
+            self.draw_horror_items(g)
         # who is being carried in Janis's or Yolanta's arms?
         carried = {}
         for role, b in (("cat", g.cat), ("fox", g.fox)):
@@ -1187,7 +1628,7 @@ class Renderer:
                     carried[id(holder)] = (role, b)
         carried_bodies = {id(b) for _, b in carried.values()}
         bodies = [(n, n.kind) for n in g.npcs]
-        if id(g.fox) not in carried_bodies:
+        if id(g.fox) not in carried_bodies and not getattr(g.fox, "hidden", False):
             bodies.append((g.fox, "fox"))
         if not g.cat.hidden and id(g.cat) not in carried_bodies:
             bodies.append((g.cat, "cat"))
@@ -1254,6 +1695,8 @@ class Renderer:
         self.draw_darkness(g)
         if isinstance(g, story.StoryGame):
             self.draw_story_marks(g)
+        elif isinstance(g, horror.HorrorGame):
+            self.draw_horror_marks(g, dt)
 
         for p in self.popups:
             p[3] -= dt
@@ -1617,6 +2060,17 @@ def draw_waiting(rnd, dt, client):
     rnd.hints(W // 2, box.bottom - 50, [("Esc", "Cancel")])
 
 
+SNEAK_KEYS = (pygame.KSCAN_LSHIFT, pygame.KSCAN_RSHIFT, pygame.KSCAN_LCTRL, pygame.KSCAN_RCTRL, pygame.KSCAN_Q)
+
+
+def new_story(sel):
+    if sel == 0:
+        return story.StoryGame("di")
+    if sel == 1:
+        return story.StoryGame("walter")
+    return horror.HorrorGame("bath" if sel == 2 else "dressup", SETTINGS["nightmare"])
+
+
 def make_window(fullscreen):
     if sys.platform == "emscripten":              # browser build
         return pygame.display.set_mode((W, H))
@@ -1640,7 +2094,12 @@ def dpi_aware():
 
 async def main():
     dpi_aware()
+    try:
+        pygame.mixer.pre_init(sfx.RATE, -16, 2, 512)
+    except Exception:
+        pass
     pygame.init()
+    sfx.init()
     pygame.display.set_caption("Blue Blood")
     fullscreen = True
     screen = make_window(fullscreen)
@@ -1714,12 +2173,18 @@ async def main():
                 state = "menu"
             rnd.draw_game(game, match, 0, state)
         elif state == "stories":
-            if pygame.KSCAN_1 in keys_down or pygame.KSCAN_LEFT in keys_down or pygame.KSCAN_A in keys_down:
-                story_sel = 0
-            if pygame.KSCAN_2 in keys_down or pygame.KSCAN_RIGHT in keys_down or pygame.KSCAN_D in keys_down:
-                story_sel = 1
-            if pygame.KSCAN_RETURN in keys_down or pygame.KSCAN_1 in keys_down or pygame.KSCAN_2 in keys_down:
-                sgame = story.StoryGame("di" if story_sel == 0 else "walter")
+            for i, k in enumerate((pygame.KSCAN_1, pygame.KSCAN_2, pygame.KSCAN_3, pygame.KSCAN_4)):
+                if k in keys_down:
+                    story_sel = i
+            if pygame.KSCAN_LEFT in keys_down or pygame.KSCAN_A in keys_down:
+                story_sel = (story_sel - 1) % 4
+            if pygame.KSCAN_RIGHT in keys_down or pygame.KSCAN_D in keys_down:
+                story_sel = (story_sel + 1) % 4
+            if pygame.KSCAN_N in keys_down:
+                SETTINGS["nightmare"] = not SETTINGS["nightmare"]
+            picked = any(k in keys_down for k in (pygame.KSCAN_1, pygame.KSCAN_2, pygame.KSCAN_3, pygame.KSCAN_4))
+            if pygame.KSCAN_RETURN in keys_down or picked:
+                sgame = new_story(story_sel)
                 rnd.reset()
                 rnd.cam = None
                 story_paused = False
@@ -1729,11 +2194,22 @@ async def main():
             if state == "stories":
                 rnd.draw_stories_menu(dt, story_sel)
         elif state == "story":
+            scary = isinstance(sgame, horror.HorrorGame)
+            if pygame.KSCAN_M in keys_down:
+                sfx.STATE["muted"] = not sfx.STATE["muted"]
             if sgame.result:
                 if pygame.KSCAN_RETURN in keys_down:
-                    sgame = story.StoryGame(sgame.mode)
+                    sgame = new_story(story_sel)
                     rnd.reset()
                     rnd.cam = None
+                elif pygame.KSCAN_ESCAPE in keys_down:
+                    state = "menu"
+            elif scary and sgame.countdown > 0:            # the horror intro waits for you
+                if pygame.KSCAN_N in keys_down:
+                    SETTINGS["nightmare"] = not SETTINGS["nightmare"]
+                    sgame = new_story(story_sel)
+                elif pygame.KSCAN_RETURN in keys_down or pygame.KSCAN_SPACE in keys_down:
+                    sgame.countdown = 0
                 elif pygame.KSCAN_ESCAPE in keys_down:
                     state = "menu"
             elif pygame.KSCAN_P in keys_down or (pygame.KSCAN_ESCAPE in keys_down and not story_paused):
@@ -1742,7 +2218,9 @@ async def main():
                 state = "menu"
             if state == "story":
                 if not story_paused:
-                    sgame.step(dt, online_input(held, keys_down))
+                    inp = online_input(held, keys_down)
+                    inp["sneak"] = any(k in held for k in SNEAK_KEYS)
+                    sgame.step(dt, inp)
                     rnd.handle_events(sgame)
                 rnd.draw_story(sgame, 0 if story_paused else dt, "pause" if story_paused else "play")
         elif state == "online":
