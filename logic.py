@@ -29,9 +29,10 @@ def room_of(c, r):
 
 
 def use_level(name):
-    global LEVEL, MAP, ROOMS, KITCHEN, CAT_SPAWN, FOX_SPAWN, SWITCHES
+    global LEVEL, MAP, ROOMS, KITCHEN, CAT_SPAWN, FOX_SPAWN, SWITCHES, COLS, ROWS
     LEVEL = LEVELS[name]
     MAP = LEVEL["map"]
+    COLS, ROWS = len(MAP[0]), len(MAP)
     ROOMS = LEVEL["rooms"]
     CAT_SPAWN = LEVEL["cat_spawn"]
     FOX_SPAWN = LEVEL["fox_spawn"]
@@ -946,7 +947,7 @@ class Game:
             if self._grabbable("cat", n):
                 target = ("cat", cat)                 # summoned for the kitten: she knows where it is
         else:
-            radii = RES_NOTICE[n.kind]
+            radii = getattr(self, "res_notice", RES_NOTICE)[n.kind]
             if n.mode in ("lights", "vase"):          # busy: only grab whoever comes close
                 radii = {k: JANIS_NOTICE for k in radii}
             best = None

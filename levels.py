@@ -14,17 +14,18 @@ SOLID = set("#wvkotTfLdsaPIRbheygpxcSBruHn")
 
 
 def build(spec):
-    g = [["."] * COLS for _ in range(ROWS)]
+    cols, rows = spec.get("size", (COLS, ROWS))
+    g = [["."] * cols for _ in range(rows)]
 
     def put(ch, c, r, w=1, h=1):
         for y in range(r, r + h):
             for x in range(c, c + w):
                 g[y][x] = ch
 
-    put("#", 0, 0, COLS, 1)
-    put("#", 0, ROWS - 1, COLS, 1)
-    put("#", 0, 0, 1, ROWS)
-    put("#", COLS - 1, 0, 1, ROWS)
+    put("#", 0, 0, cols, 1)
+    put("#", 0, rows - 1, cols, 1)
+    put("#", 0, 0, 1, rows)
+    put("#", cols - 1, 0, 1, rows)
     for wall in spec["walls"]:
         put("#", *wall)
     for c, r in spec["doors"]:
@@ -161,7 +162,59 @@ GARDEN = dict(
     carrier=(33, 17),
 )
 
-LEVELS = {spec["name"]: spec for spec in (GROUND, UPPER, SERVICE, GARDEN)}
+# The whole manor at night: a big map (bigger than the screen) for the single-player stories.
+STORY = dict(
+    name="story", title="The Manor at Night", size=(60, 34),
+    rooms=[("kitchen", 1, 1, 11, 13), ("dining", 13, 1, 26, 13), ("drawing", 28, 1, 43, 13),
+           ("library", 45, 1, 58, 13), ("gallery", 1, 15, 58, 17),
+           ("servants", 1, 19, 11, 32), ("conservatory", 13, 19, 26, 32), ("study", 28, 19, 43, 32),
+           ("master", 45, 19, 58, 32)],
+    walls=[(1, 14, 58, 1), (1, 18, 58, 1),
+           (12, 1, 1, 13), (27, 1, 1, 13), (44, 1, 1, 13),
+           (12, 19, 1, 14), (27, 19, 1, 14), (44, 19, 1, 14)],
+    doors=[(6, 14), (20, 14), (35, 14), (51, 14), (6, 18), (20, 18), (35, 18), (47, 18),
+           (12, 7), (27, 5), (44, 9), (12, 25), (27, 27), (44, 23)],
+    front_door=[],
+    furniture=[
+        # kitchen
+        ("k", 1, 1, 2, 1), ("o", 4, 1, 3, 1), ("k", 8, 1, 2, 1), ("w", 11, 1),
+        ("t", 4, 6, 4, 3), ("f", 1, 8), ("g", 1, 12), ("g", 2, 12),
+        # dining room
+        ("f", 14, 1), ("f", 25, 1), ("w", 26, 1), ("T", 16, 5, 8, 3), ("v", 13, 13), ("p", 26, 13),
+        # drawing room
+        ("w", 28, 1), ("s", 33, 4, 4, 1), ("a", 31, 6), ("a", 38, 6), ("t", 33, 7, 4, 1),
+        ("P", 41, 10, 2, 2), ("v", 43, 1), ("p", 28, 13),
+        # library
+        ("L", 45, 1, 5, 1), ("L", 53, 1, 6, 1), ("L", 47, 4, 2, 4), ("L", 51, 4, 2, 4), ("L", 55, 4, 2, 4),
+        ("d", 49, 10, 3, 1), ("a", 46, 12), ("w", 58, 13),
+        # gallery
+        ("p", 1, 15), ("x", 14, 15), ("c", 24, 15), ("v", 30, 15), ("v", 40, 15), ("x", 46, 15), ("p", 58, 15),
+        # boiler room (Di's nest is here)
+        ("o", 8, 31, 3, 1), ("g", 10, 29), ("g", 10, 28), ("t", 6, 23, 3, 1), ("w", 11, 19), ("f", 1, 19),
+        # conservatory
+        ("u", 19, 24, 2, 2), ("r", 14, 20), ("r", 25, 20), ("r", 14, 31), ("r", 25, 31),
+        ("H", 16, 28, 3, 1), ("H", 21, 28, 3, 1), ("n", 19, 21, 2, 1), ("v", 26, 32), ("w", 13, 32),
+        # study (the Blue Diamond is here)
+        ("L", 28, 19, 4, 1), ("L", 40, 19, 4, 1), ("d", 34, 24, 3, 1), ("a", 35, 23),
+        ("f", 43, 31), ("w", 28, 32), ("v", 43, 25),
+        # master bedroom
+        ("w", 45, 19), ("f", 49, 19), ("b", 50, 19, 3, 3), ("f", 53, 19), ("e", 57, 19),
+        ("a", 47, 30), ("w", 58, 32), ("v", 58, 26),
+    ],
+    cat_spawn=(4, 29), fox_spawn=(52, 16), switches=[(16, 16)], food_room="kitchen",
+    residents={"janis": ["library", "study", "drawing"], "yolanta": ["dining", "master", "conservatory"]},
+    carrier=(3, 6),
+    # single-player extras
+    nest=(3, 30),
+    treasures=[("spoon", "the silver spoon", (14, 2)), ("yarn", "the ball of yarn", (29, 12)),
+               ("monocle", "Janis's monocle", (50, 11)), ("pearls", "Yolanta's pearls", (57, 20)),
+               ("diamond", "the Blue Diamond", (42, 31))],
+    passages=[((51, 2), (30, 20)), ((10, 12), (10, 20)), ((35, 1), (47, 21))],
+    snacks=[(6, 10), (22, 11), (40, 3), (56, 12), (16, 30), (31, 30), (55, 17)],
+)
+
+LEVELS = {spec["name"]: spec for spec in (GROUND, UPPER, SERVICE, GARDEN, STORY)}
+PLAYABLE = ["ground", "upper", "service", "garden"]      # random locations for the 2-player match
 for _spec in LEVELS.values():
     _spec["furniture"] = [it if len(it) == 5 else (*it, 1, 1) for it in _spec["furniture"]]
     _spec["map"] = build(_spec)

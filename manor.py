@@ -9,7 +9,7 @@ import random
 import pygame
 
 import logic
-from logic import COLS, ROWS, TILE
+from logic import TILE
 
 GOLD = (186, 158, 102)          # soft, muted gilt
 GOLD_D = (140, 116, 72)
@@ -39,6 +39,7 @@ WALLPAPER = {
     "servants": (214, 208, 194), "laundry": (218, 214, 204), "housekeeper": (200, 190, 170),
     "palmhouse": (196, 220, 220), "fountain": (196, 220, 220), "orchid": (196, 220, 220),
     "rosegarden": (196, 220, 220), "tearoom": (196, 220, 220), "potting": (196, 210, 200),
+    "conservatory": (196, 220, 220),
 }
 TILED_WALLS = {"kitchen", "scullery", "larder", "bath", "laundry"}
 STONE_WALLS = {"cellar"}
@@ -62,6 +63,12 @@ DECOR = {  # level -> {(col, wall row): kind}
         (8, 10): "lamp", (17, 10): "lamp", (24, 10): "lamp", (31, 10): "lamp",
         (11, 13): "fireplace", (22, 13): "window", (35, 13): "portrait",
     },
+    "story": {
+        (5, 0): "window", (20, 0): "portrait", (35, 0): "fireplace", (32, 0): "portrait", (40, 0): "window",
+        (51, 0): "window", (16, 0): "window", (8, 14): "portrait", (17, 14): "sconce", (30, 14): "portrait",
+        (42, 14): "sconce", (56, 14): "portrait", (38, 18): "fireplace", (32, 18): "portrait",
+        (55, 18): "window", (17, 18): "window", (3, 18): "lamp", (24, 18): "window",
+    },
     "garden": {
         (4, 0): "lamp", (10, 0): "lamp", (19, 0): "lamp", (21, 0): "lamp", (31, 0): "lamp", (35, 0): "lamp",
         (3, 10): "lamp", (12, 10): "lamp", (23, 10): "lamp", (26, 10): "lamp", (36, 10): "lamp",
@@ -74,15 +81,18 @@ RUGS = {  # level -> [(col, row, w, h, base, border)]
               (27, 14, 7, 3, (140, 152, 166), (100, 110, 124)), (3, 15, 5, 4, (200, 196, 170), (150, 146, 120))],
     "service": [],
     "garden": [(20, 14, 8, 3, (176, 150, 120), (130, 106, 84))],
+    "story": [(29, 3, 14, 7, (156, 126, 100), (112, 88, 70)), (15, 4, 10, 5, (140, 120, 104), (98, 80, 66)),
+              (30, 21, 12, 7, (150, 112, 96), (106, 78, 66)), (47, 23, 10, 5, (176, 150, 140), (130, 104, 96))],
 }
 RUNNERS = {  # level -> [(col, row, w, h)] long carpet runners
     "ground": [(19, 4, 2, 16)],
     "upper": [(1, 10, 38, 1)],
     "service": [],
     "garden": [],
+    "story": [(1, 16, 58, 1)],
 }
 CHANDELIERS = {"ground": [(20, 7), (20, 15)], "upper": [(10, 10), (20, 10), (30, 10)], "service": [],
-               "garden": [(20, 5), (7, 5), (24, 15)]}
+               "garden": [(20, 5), (7, 5), (24, 15)], "story": [(10, 16), (30, 16), (50, 16)]}
 
 
 def level():
@@ -161,6 +171,7 @@ FLOOR = {
     "fountain": ("stone", (216, 208, 188), (190, 182, 162), 32),
     "orchid": ("terra", (190, 132, 100), (164, 110, 82)),
     "rosegarden": ("grass", (122, 150, 98), (104, 132, 82)),
+    "conservatory": ("terra", (190, 132, 100), (164, 110, 82)),
     "tearoom": ("herring", (210, 178, 134), (186, 154, 112)),
     "potting": ("brick", (168, 112, 88), (140, 92, 72)),
 }
@@ -222,7 +233,7 @@ def _glass_wall(surf, c, r):
     pygame.draw.line(surf, (226, 240, 242), (x + 2, y + 6), (x + 6, y + 2))
     pygame.draw.line(surf, (226, 240, 242), (x + 18, y + 22), (x + 22, y + 18))
     kind = DECOR[level()].get((c, r))
-    if kind == "lamp" and r + 1 < ROWS and logic.MAP[r + 1][c] != "#":
+    if kind == "lamp" and r + 1 < logic.ROWS and logic.MAP[r + 1][c] != "#":
         pygame.draw.line(surf, (70, 66, 60), (x + 16, y + 10), (x + 16, y + 18))
         pygame.draw.rect(surf, (60, 56, 52), (x + 11, y + 18, 10, 10))
         pygame.draw.rect(surf, (255, 222, 140), (x + 13, y + 20, 6, 6))
@@ -240,7 +251,7 @@ def draw_wall(surf, c, r):
     if (c, r) in logic.LEVEL["front_door"]:
         _front_door(surf, c, r)
         return
-    if r + 1 >= ROWS or M[r + 1][c] == "#":
+    if r + 1 >= logic.ROWS or M[r + 1][c] == "#":
         return
     room = logic.room_of(c, r + 1)
     paper = WALLPAPER.get(room, CREAM)
@@ -328,9 +339,9 @@ def _block(c, r, ch):
     if (c > 0 and M[r][c - 1] == ch) or (r > 0 and M[r - 1][c] == ch):
         return None
     w = h = 0
-    while c + w < COLS and M[r][c + w] == ch:
+    while c + w < logic.COLS and M[r][c + w] == ch:
         w += 1
-    while r + h < ROWS and M[r + h][c] == ch:
+    while r + h < logic.ROWS and M[r + h][c] == ch:
         h += 1
     return w, h
 
@@ -550,7 +561,7 @@ def draw_furniture(surf, c, r, ch):
         pygame.draw.circle(surf, GOLD, (body.centerx, body.y + 32), 2)
     elif ch == "S":                                         # staircase against a wall
         wall_top = r > 0 and M[r - 1][c] == "#"
-        wall_right = c + bw < COLS and M[r][c + bw] == "#"
+        wall_right = c + bw < logic.COLS and M[r][c + bw] == "#"
         pygame.draw.rect(surf, (210, 200, 184), rect)
         if wall_right and not wall_top:                     # back stairs climbing to the right
             steps = rect.w // 6
@@ -629,10 +640,10 @@ def draw_furniture(surf, c, r, ch):
 
 def build_background():
     lv = level()
-    bg = pygame.Surface((COLS * TILE, ROWS * TILE))
+    bg = pygame.Surface((logic.COLS * TILE, logic.ROWS * TILE))
     M = logic.MAP
-    for r in range(ROWS):
-        for c in range(COLS):
+    for r in range(logic.ROWS):
+        for c in range(logic.COLS):
             if M[r][c] != "#":
                 draw_floor(bg, c, r)
     for c, r, w, h in RUNNERS[lv]:
@@ -641,12 +652,12 @@ def build_background():
         pygame.draw.rect(bg, CREAM, rect.inflate(-4, -4), 1)
     for c, r, w, h, base, border in RUGS[lv]:
         draw_rug(bg, pygame.Rect(c * TILE + 4, r * TILE + 4, w * TILE - 8, h * TILE - 8), base, border)
-    for r in range(ROWS):
-        for c in range(COLS):
+    for r in range(logic.ROWS):
+        for c in range(logic.COLS):
             if M[r][c] == "#":
                 draw_wall(bg, c, r)
-    for r in range(ROWS):
-        for c in range(COLS):
+    for r in range(logic.ROWS):
+        for c in range(logic.COLS):
             ch = M[r][c]
             if ch not in "#.Dw":
                 draw_furniture(bg, c, r, ch)

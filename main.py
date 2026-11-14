@@ -13,6 +13,7 @@ import random
 import pygame
 
 import sprites
+import levels
 import logic
 from logic import (COLS, ROWS, TILE, BLACKCAT_COOLDOWN, DASH_COOLDOWN,
                    FISH_WIN, FOX_HEARTS, GRAN_COOLDOWN, GRAN_HOLD, SCRATCH_TIME,
@@ -50,6 +51,7 @@ PINK = (240, 140, 180)
 
 # --- the manor is drawn in manor.py ---------------------------------------
 import manor  # noqa: E402
+import story  # noqa: E402
 import net  # noqa: E402
 from manor import DOOR_C, DOOR_D, GOLD, build_background, draw_fire  # noqa: E402
 
@@ -75,6 +77,7 @@ def build_background_classic():
                 return MAP[r + dr][c + dc]
         return "."
 
+    COLS, ROWS = logic.COLS, logic.ROWS
     bg = pygame.Surface((COLS * TILE, ROWS * TILE))
     for r in range(ROWS):
         for c in range(COLS):
@@ -257,6 +260,57 @@ def draw_carrier(surf, cx, cy, pet=None, tap=0.0):
     return box
 
 
+def draw_treasure(surf, key, x, y, t=0.0, scale=1.0):
+    """Di's treasures, drawn small (scale 1 = about one tile)."""
+    k = scale
+    x, y = int(x), int(y)
+    if key == "spoon":
+        pygame.draw.line(surf, (40, 36, 40), (x - int(9 * k), y + int(5 * k)), (x + int(4 * k), y - int(3 * k)), max(2, int(4 * k)))
+        pygame.draw.line(surf, (214, 216, 224), (x - int(9 * k), y + int(5 * k)), (x + int(4 * k), y - int(3 * k)), max(1, int(2 * k)))
+        pygame.draw.ellipse(surf, (40, 36, 40), (x + int(2 * k), y - int(8 * k), int(9 * k) + 2, int(7 * k) + 2))
+        pygame.draw.ellipse(surf, (232, 234, 240), (x + int(3 * k), y - int(7 * k), int(9 * k), int(7 * k)))
+    elif key == "yarn":
+        r = int(8 * k)
+        pygame.draw.circle(surf, (40, 30, 36), (x, y), r + 1)
+        pygame.draw.circle(surf, (226, 130, 160), (x, y), r)
+        for d in (-4, 0, 4):
+            pygame.draw.arc(surf, (180, 90, 120), (x - r + int(d * k), y - r, r * 2, r * 2), 0.5, 2.6, 1)
+        pygame.draw.line(surf, (226, 130, 160), (x + r - 1, y + 2), (x + r + int(6 * k), y + int(6 * k)), 2)
+    elif key == "monocle":
+        r = int(7 * k)
+        pygame.draw.circle(surf, (40, 30, 26), (x, y), r + 2)
+        pygame.draw.circle(surf, (214, 176, 90), (x, y), r + 1)
+        pygame.draw.circle(surf, (190, 220, 236), (x, y), r - 1)
+        pygame.draw.line(surf, (250, 252, 255), (x - 3, y - 2), (x, y - 4), 2)
+        pygame.draw.line(surf, (214, 176, 90), (x + r, y + 2), (x + r + int(6 * k), y + int(8 * k)), 1)
+    elif key == "pearls":
+        for i in range(9):
+            a = math.pi * 0.15 + i * math.pi * 0.7 / 8
+            px, py = x + math.cos(a) * 9 * k, y - 4 * k + math.sin(a) * 9 * k
+            pygame.draw.circle(surf, (40, 36, 40), (int(px), int(py)), int(3 * k) + 1)
+            pygame.draw.circle(surf, (246, 244, 236), (int(px), int(py)), int(3 * k))
+    elif key == "diamond":
+        sh = 1 + 0.12 * math.sin(t * 6)
+        w, h = 9 * k * sh, 10 * k * sh
+        top = [(x - w, y - h * 0.3), (x - w * 0.5, y - h), (x + w * 0.5, y - h), (x + w, y - h * 0.3), (x, y + h)]
+        pygame.draw.polygon(surf, (30, 40, 70), [(px, py + 1) for px, py in top])
+        pygame.draw.polygon(surf, (110, 170, 255), top)
+        pygame.draw.polygon(surf, (190, 225, 255), [(x - w * 0.5, y - h), (x, y - h * 0.3), (x - w, y - h * 0.3)])
+        pygame.draw.line(surf, (240, 250, 255), (x - w * 0.3, y - h * 0.8), (x, y - h * 0.5), 1)
+
+
+def draw_nest(surf, x, y):
+    """Di's nest behind the boiler: a basket with a tartan blanket."""
+    pygame.draw.ellipse(surf, (40, 30, 24), (x - 30, y - 16, 60, 36))
+    pygame.draw.ellipse(surf, (150, 104, 60), (x - 29, y - 18, 58, 34))
+    for k in range(-24, 26, 6):
+        pygame.draw.line(surf, (120, 82, 46), (x + k, y - 15), (x + k, y + 13))
+    pygame.draw.ellipse(surf, (168, 52, 60), (x - 21, y - 12, 42, 22))
+    for k in (-12, 0, 12):
+        pygame.draw.line(surf, (60, 90, 70), (x + k, y - 11), (x + k, y + 9), 2)
+    pygame.draw.line(surf, (60, 90, 70), (x - 20, y - 1), (x + 20, y - 1), 2)
+
+
 def draw_shards(surf, s, t):
     if s.life < 2 and int(t * 10) % 2:
         return
@@ -324,7 +378,7 @@ class Match:
         self.round = 1
         self.done = False
         self.last = None
-        self.level = random.choice(list(logic.LEVELS))
+        self.level = random.choice(levels.PLAYABLE)
 
     def player_of(self, role):
         return self.cat_player if role == "cat" else 1 - self.cat_player
@@ -344,7 +398,7 @@ class Match:
         self.cat_player = 1 - self.cat_player
         self.round += 1
         # a new random location, never the same one twice in a row
-        self.level = random.choice([n for n in logic.LEVELS if n != self.level])
+        self.level = random.choice([n for n in levels.PLAYABLE if n != self.level])
 
     def inputs(self, held, keys):
         return {"cat": read_side(held, keys, self.side_of("cat")),
@@ -454,6 +508,20 @@ class NetClient:
         self.task.cancel()
 
 
+class StoryMatchView:
+    """Stand-in for a match while playing a story (the renderer asks it about keys)."""
+    wins, round, cat_player, last, done = [0, 0], 1, 0, None, False
+
+    def player_of(self, role):
+        return 0
+
+    def side_of(self, role):
+        return 0
+
+
+STORY_MATCH = StoryMatchView()
+
+
 class NetMatch:
     """The match as the server describes it (same fields the renderer uses for a local match)."""
 
@@ -484,6 +552,7 @@ class Renderer:
         self.window = window
         self.screen = pygame.Surface((W, H))
         self.texts = []
+        self.text_offset = (0, 0)   # the camera shift while drawing a big map
         self._font_sizes = {}
         self._hi_fonts = {}
         self.bgs = {}     # (style, level) -> background, built on demand
@@ -502,9 +571,14 @@ class Renderer:
         self.t = 0.0
         self.heart_t = 0.0
         self.idle = {}        # how long each character has been standing still
+        self.world = None     # stories: the big map is drawn here, then the camera's view is shown
+        self.cam = None
+        self._mini_key = None
+        self._mini = None
         self.big_hearts = []  # [x, y, life, size]
         self.tap_t = 0.0      # Walter pawing at the carrier door
         self.viewer = None    # online: "cat" or "fox" (whose eyes we see the dark through)
+        self.night = 238      # how dark the darkness is (stories use a softer night)
         self.fish_icon = pygame.transform.scale(self.spr["fish"], (18, 10))
         self.fish_icon_dim = self.fish_icon.copy()
         self.fish_icon_dim.set_alpha(60)
@@ -529,7 +603,8 @@ class Renderer:
             rect.center = center
         if topleft:
             rect.topleft = topleft
-        self.texts.append((s, self._font_sizes.get(id(font), 24), color, rect, bool(topleft), shadow))
+        ox, oy = self.text_offset
+        self.texts.append((s, self._font_sizes.get(id(font), 24), color, rect.move(ox, oy), bool(topleft), shadow))
         return rect
 
     def present(self):
@@ -644,6 +719,40 @@ class Renderer:
                 self.fx.burst(x + 12, y - 4, (255, 236, 170), 4, 70, 0.3, 2)
             elif kind == "sleep":
                 self.popup("Zzz...", x, y - 30, (200, 210, 255))
+            elif kind == "pickup":
+                self.fx.burst(x, y, (255, 230, 150), 16, 100, 0.6, 3)
+                self.popup("Got it!", x, y - 30, (255, 230, 150))
+            elif kind == "stashed":
+                self.fx.burst(x, y, (255, 230, 150), 24, 120, 0.8, 3)
+                self.popup("Into the nest!", x, y - 34, (160, 240, 160))
+            elif kind == "taken":
+                self.popup("Give that back!", x, y - 44, (255, 170, 160))
+            elif kind == "put_back":
+                self.popup("Back to the boiler room with you!", x, y - 30, (200, 210, 255))
+            elif kind == "di_caught":
+                self.fx.burst(x, y, FOX_COL, 30, 180, 0.8, 4)
+                self.popup("Caught!", x, y - 34, (255, 120, 100))
+                self.shake = 0.35
+            elif kind == "walter_catch":
+                self.fx.burst(x, y, FOX_COL, 30, 180, 0.8, 4)
+                self.popup("Gotcha! She slips out of the cat flap...", x, y - 34, (255, 200, 120))
+                self.shake = 0.3
+            elif kind == "di_back":
+                pass
+            elif kind == "spotted":
+                self.shake = 0.12
+            elif kind == "passage":
+                self.fx.burst(x, y, (255, 230, 150), 12, 90, 0.5, 2)
+            elif kind == "snack":
+                self.fx.burst(x, y, (150, 210, 255), 14, 100, 0.5, 3)
+                self.popup("+10 s" if getattr(self, "_story_mode", None) == "di" else "Yum!", x, y - 20,
+                           (150, 210, 255))
+            elif kind == "sniff":
+                self.popup("*sniff sniff*", x, y - 40, (255, 210, 150))
+            elif kind == "bad":
+                self.popup("Bad boy!", x, y - 44, (255, 120, 100))
+            elif kind == "zoomies":
+                self.fx.burst(x, y, (255, 255, 255), 10, 80, 0.4, 2)
             elif kind == "tidy":
                 self.fx.burst(x, y, (240, 240, 250), 14, 80, 0.5, 2)
                 self.popup("Tidy!", x, y - 30, (230, 230, 240))
@@ -720,6 +829,247 @@ class Renderer:
         pygame.draw.rect(self.screen, (28, 22, 30), arm, 1, border_radius=3)
         return r
 
+    def draw_story_items(self, g):
+        scr, t = self.screen, self.t
+        for a, b in g.passages:                          # secret passages: a little glint
+            for c in (a, b):
+                x, y = cell_center(*c)
+                k = 2 + int(2 * (1 + math.sin(t * 3 + c[0])))
+                py = int(y) + HUD_H - 14
+                pygame.draw.line(scr, (255, 230, 150), (int(x) - k, py), (int(x) + k, py))
+                pygame.draw.line(scr, (255, 230, 150), (int(x), py - k), (int(x), py + k))
+        for sn in g.snacks:
+            img = self.spr["fish"]
+            scr.blit(img, img.get_rect(center=(int(sn.x), int(sn.y + math.sin(t * 4 + sn.x) * 3) + HUD_H)))
+        if g.mode == "di":
+            nx, ny = g.nest
+            draw_nest(scr, int(nx), int(ny) + HUD_H)
+            stashed = [tr for tr in g.treasures if tr.state == "nest"]
+            for i, tr in enumerate(stashed):
+                a = -math.pi * 0.9 + i * math.pi * 0.45
+                draw_treasure(scr, tr.key, nx + math.cos(a) * 16, ny + HUD_H - 4 + math.sin(a) * 8, t, 0.8)
+
+    def draw_story_marks(self, g):
+        """Drawn over the darkness: treasures, what Di carries, Walter's "?"/"!", the sniffed trail."""
+        scr, t = self.screen, self.t
+        if g.mode == "di":
+            for tr in g.treasures:                       # treasures twinkle even in the dark
+                if tr.state == "home":
+                    x, y = tr.pos
+                    glow = pygame.Surface((44, 44), pygame.SRCALPHA)
+                    pygame.draw.circle(glow, (255, 230, 150, 60 + int(30 * math.sin(t * 4))), (22, 22), 20)
+                    scr.blit(glow, (int(x) - 22, int(y) + HUD_H - 24))
+                    draw_treasure(scr, tr.key, x, y + HUD_H - 2, t)
+            if g.carried and not g.cat.hidden:
+                draw_treasure(scr, g.carried.key, g.cat.x, g.cat.y + HUD_H - 30 + math.sin(t * 6) * 2, t, 0.9)
+            fox = g.fox
+            if g.ai.state == "chase":
+                self.text("!", self.f_big, (255, 90, 80), center=(int(fox.x), int(fox.y) + HUD_H - 40))
+            elif g.ai.alert > 0:
+                self.text("?", self.f_big, (255, 230, 120), center=(int(fox.x), int(fox.y) + HUD_H - 40))
+        elif g.sniff_t > 0:
+            n = len(g.trail)
+            for i, (x, y) in enumerate(g.trail):
+                a = int(60 + 190 * (i + 1) / n)
+                dot = pygame.Surface((14, 10), pygame.SRCALPHA)
+                pygame.draw.ellipse(dot, (255, 200, 120, a), (0, 0, 6, 5))
+                pygame.draw.ellipse(dot, (255, 200, 120, a), (7, 4, 6, 5))
+                scr.blit(dot, (int(x) - 7, int(y) + HUD_H - 2))
+            if g.cat.hidden and g.cat.ward is not None and g.cat_away <= 0:      # smells her in a wardrobe
+                w = g.cat.ward
+                pygame.draw.rect(scr, (255, 200, 120), (w.c * TILE, w.r * TILE + HUD_H - 14, TILE, 44), 2, border_radius=4)
+
+    def draw_minimap(self, g, camx, camy):
+        key = (STYLE["name"], logic.LEVEL["name"])
+        if self._mini_key != key:
+            self._mini_key = key
+            self._mini = pygame.transform.smoothscale(self.bg, (logic.COLS * 4, logic.ROWS * 4))
+        mm = self._mini
+        x0, y0 = W - mm.get_width() - 12, HUD_H + 10
+        frame = pygame.Rect(x0 - 4, y0 - 4, mm.get_width() + 8, mm.get_height() + 8)
+        pygame.draw.rect(self.screen, (22, 18, 26), frame, border_radius=6)
+        self.screen.blit(mm, (x0, y0))
+        pygame.draw.rect(self.screen, (236, 230, 216), frame, 1, border_radius=6)
+        k = 4 / TILE
+        def dot(x, y, col, r=3):
+            pygame.draw.circle(self.screen, (20, 16, 24), (int(x0 + x * k), int(y0 + y * k)), r + 1)
+            pygame.draw.circle(self.screen, col, (int(x0 + x * k), int(y0 + y * k)), r)
+        pygame.draw.rect(self.screen, (255, 255, 255), (x0 + camx * k, y0 + camy * k, W * k, (H - HUD_H) * k), 1)
+        if g.mode == "di":
+            dot(*g.nest, (120, 220, 120), 4)
+            for tr in g.treasures:
+                if tr.state == "home":
+                    dot(*tr.pos, (255, 220, 110))
+            if g.ai.state == "chase":
+                dot(g.fox.x, g.fox.y, (255, 90, 80))
+            if not g.cat.hidden:
+                dot(g.cat.x, g.cat.y, CAT_COL, 4)
+        else:
+            if g.sniff_t > 0 and g.cat_away <= 0:
+                dot(g.cat.x, g.cat.y, CAT_COL, 4)
+            dot(g.fox.x, g.fox.y, FOX_COL, 4)
+
+    def draw_story_hud(self, g):
+        scr = self.screen
+        pygame.draw.rect(scr, (34, 28, 42), (0, 0, W, HUD_H))
+        pygame.draw.line(scr, (80, 66, 96), (0, HUD_H - 1), (W, HUD_H - 1), 2)
+        if g.mode == "di":
+            scr.blit(self.spr["cat_icon"], (10, 8))
+            self.text("DI'S NIGHT RAID", self.f_mid, CAT_COL, topleft=(44, 6))
+            for i, tr in enumerate(g.treasures):
+                cx = 54 + i * 26
+                if tr.state == "home":
+                    pygame.draw.circle(scr, (60, 52, 66), (cx, 36), 10)
+                draw_treasure(scr, tr.key, cx, 36, self.t, 0.62)
+                if tr.state == "home":
+                    sh = pygame.Surface((24, 24), pygame.SRCALPHA)
+                    pygame.draw.circle(sh, (34, 28, 42, 150), (12, 12), 12)
+                    scr.blit(sh, (cx - 12, 24))
+                elif tr.state == "carried" and int(self.t * 4) % 2:
+                    pygame.draw.circle(scr, (255, 230, 150), (cx, 36), 12, 1)
+            for i in range(story.DI_LIVES):
+                img = self.spr["heart"] if i < g.lives else self.spr["heart_empty"]
+                scr.blit(img, (196 + i * 20, 28))
+            hint = [("E", "grab, door, vase, wardrobe, secret passage")]
+        else:
+            scr.blit(self.spr["fox_icon"], (10, 8))
+            self.text("WALTER'S GOOD BOY", self.f_mid, FOX_COL, topleft=(44, 6))
+            for i in range(story.CATCHES_TO_WIN):
+                img = self.spr["cat_icon"].copy()
+                if i >= g.catches:
+                    img.set_alpha(70)
+                scr.blit(img, (44 + i * 32, 25))
+            self.text("mess:", self.f_tiny, (190, 180, 200), topleft=(150, 31))
+            for i in range(story.BAD_TO_CARRIER):
+                col = (255, 110, 100) if i < g.bad else (80, 70, 90)
+                pygame.draw.circle(scr, col, (196 + i * 14, 37), 5)
+            hint = [("E", "dash"), ("Q", "sniff" if g.sniff_cd <= 0 else f"sniff in {math.ceil(g.sniff_cd)}s")]
+        tl = max(0, math.ceil(g.time_left))
+        col = (255, 120, 100) if tl <= 30 else (255, 255, 255)
+        self.text(f"Dawn in {tl // 60}:{tl % 60:02d}", self.f_mid, col, center=(W // 2, HUD_H // 2 + 1))
+        x = W - 20
+        for k, label in reversed(hint):
+            w = self.f_tiny.size(label)[0]
+            x -= w
+            self.text(label, self.f_tiny, (210, 206, 200), topleft=(x, 17))
+            kw = 18 if len(k) == 1 else self.f_tiny.size(k)[0] + 14
+            x -= kw + 6
+            self.key(x, 14, k, 18, self.f_tiny)
+            x -= 16
+
+    def draw_story(self, g, dt, state):
+        """A story: the big map seen through a camera following the hero."""
+        self.texts.clear()
+        self._story_mode = g.mode
+        ww, wh = logic.COLS * TILE, logic.ROWS * TILE
+        if self.world is None or self.world.get_size() != (ww, wh + HUD_H):
+            self.world = pygame.Surface((ww, wh + HUD_H))
+        me = g.player_body()
+        view_h = H - HUD_H
+        tx = max(0, min(ww - W, me.x - W / 2))
+        ty = max(0, min(wh - view_h, me.y - view_h / 2))
+        if self.cam is None or abs(self.cam[0] - tx) > 400 or abs(self.cam[1] - ty) > 400:
+            self.cam = [tx, ty]
+        k = min(1.0, dt * 8)
+        self.cam[0] += (tx - self.cam[0]) * k
+        self.cam[1] += (ty - self.cam[1]) * k
+        camx, camy = int(self.cam[0]), int(self.cam[1])
+        canvas = self.screen
+        self.screen, self.text_offset = self.world, (-camx, -camy)
+        self.viewer, self.night = g.player, 205
+        self.draw_world(g, STORY_MATCH, dt)
+        self.screen, self.text_offset = canvas, (0, 0)
+        self.viewer, self.night = None, 238
+        canvas.fill((20, 16, 24))
+        canvas.blit(self.world, (0, HUD_H), area=pygame.Rect(camx, camy + HUD_H, W, view_h))
+        self.draw_minimap(g, camx, camy)
+        self.draw_story_hud(g)
+        if g.result:
+            self.draw_story_end(g)
+        elif g.countdown > 0:
+            self.draw_story_intro(g)
+        elif state == "pause":
+            self.overlay()
+            self.text("PAUSED", self.f_big, (255, 255, 255), center=(W // 2, H // 2 - 10))
+            self.hints(W // 2, H // 2 + 30, [("P", "Resume"), ("Esc", "Menu")])
+
+    def draw_story_intro(self, g):
+        self.overlay(120)
+        box = pygame.Rect(W // 2 - 380, H // 2 - 210, 760, 380)
+        col = CAT_COL if g.mode == "di" else FOX_COL
+        self.panel(box, col)
+        if g.mode == "di":
+            title, lines = "DI'S NIGHT RAID", [
+                "Bring 5 treasures to your nest behind the boiler before dawn.",
+                "Walter and the owners are about. If Walter catches you, you lose a life (3 in all).",
+                "Hide in wardrobes, slip through secret passages (look for the glints),",
+                "smash a vase to lure them away. Every fish gives you 10 more seconds."]
+            keys = [("WASD", "move"), ("E", "grab, doors, wardrobes, passages")]
+        else:
+            title, lines = "WALTER'S GOOD BOY", [
+                "A stray kitten has sneaked into the manor. Catch her 3 times before dawn!",
+                "She hides in wardrobes and secret passages. Sniff to see her trail.",
+                "Be a good boy: crash into 3 vases and Janis puts you in the carrier.",
+                "Treats (fish) on the way are a bonus."]
+            keys = [("WASD", "move"), ("E", "dash"), ("Q", "sniff")]
+        self.text(title, self.f_big, col, center=(W // 2, box.y + 44))
+        for i, ln in enumerate(lines):
+            self.text(ln, self.f_small, (236, 232, 224), center=(W // 2, box.y + 104 + i * 30))
+        self.hints(W // 2, box.y + 236, keys)
+        self.text(str(math.ceil(g.countdown)), self.f_huge, (255, 230, 120), center=(W // 2, box.bottom - 60))
+
+    def draw_story_end(self, g):
+        self.overlay(160)
+        res = g.result
+        if g.mode == "di":
+            msg = {"treasures": "DI'S NEST IS FULL!", "dawn": "THE SUN IS UP...", "caught": "CAUGHT ONE TIME TOO MANY..."}
+        else:
+            msg = {"catches": "GOOD BOY, WALTER!", "dawn": "THE SUN IS UP... SHE GOT AWAY"}
+        col = (255, 230, 120) if res["win"] else (230, 200, 200)
+        self.text(msg.get(res["reason"], "THE END"), self.f_big, col, center=(W // 2, H // 2 - 110))
+        for i in range(3):                                   # stars
+            cx, cy = W // 2 + (i - 1) * 90, H // 2 - 20
+            pts = [(cx + math.cos(-math.pi / 2 + j * math.pi / 5) * (34 if j % 2 == 0 else 15),
+                    cy + math.sin(-math.pi / 2 + j * math.pi / 5) * (34 if j % 2 == 0 else 15)) for j in range(10)]
+            pygame.draw.polygon(self.screen, (20, 16, 24), [(x + 2, y + 3) for x, y in pts])
+            pygame.draw.polygon(self.screen, (255, 210, 80) if i < res["stars"] else (70, 64, 78), pts)
+        if g.mode == "di":
+            stats = [f"treasures: {sum(t.state == 'nest' for t in g.treasures)}/5",
+                     f"lives left: {g.lives}", f"fish: {g.snacks_got}"]
+            tips = "Stars: finish, keep all 3 lives, finish with a minute to spare."
+        else:
+            stats = [f"catches: {g.catches}/3", f"times in the carrier: {g.times_in_carrier}",
+                     f"treats: {g.snacks_got}/{g.snacks_got + len(g.snacks)}"]
+            tips = "Stars: finish, never end up in the carrier, eat every treat."
+        self.text("   ".join(stats), self.f_mid, (236, 232, 224), center=(W // 2, H // 2 + 50))
+        self.text(tips, self.f_small, (190, 184, 176), center=(W // 2, H // 2 + 86))
+        self.hints(W // 2, H // 2 + 124, [("Enter", "Play again"), ("Esc", "Menu")])
+
+    def draw_stories_menu(self, dt, sel):
+        self.texts.clear()
+        self.t += dt
+        scr = self.screen
+        scr.blit(self.bg, (0, HUD_H))
+        self.overlay(170)
+        self.text("STORIES", self.f_title, (120, 160, 255), center=(W // 2, 70))
+        self.text("Play alone: one night in the manor, about five minutes.", self.f_small,
+                  (226, 222, 214), center=(W // 2, 124))
+        cards = [("cat", "DI'S NIGHT RAID", CAT_COL, ["You are Di the kitten.", "Steal 5 treasures for your nest",
+                                                     "before dawn. Don't get caught!"]),
+                 ("fox", "WALTER'S GOOD BOY", FOX_COL, ["You are Walter the fox.", "Catch the stray kitten 3 times",
+                                                       "and don't make a mess."])]
+        for i, (key, title, col, lines) in enumerate(cards):
+            rect = pygame.Rect(W // 2 - 520 + i * 540, 170, 500, 330)
+            self.panel(rect, col if i == sel else (90, 84, 100))
+            img = self.spr[key][1 if key == "cat" else -1][int(self.t * 6) % 2]
+            img = pygame.transform.scale(img, (img.get_width() * 3, img.get_height() * 3))
+            scr.blit(img, img.get_rect(midbottom=(rect.centerx, rect.y + 130)))
+            self.text(title, self.f_big, col, center=(rect.centerx, rect.y + 168))
+            for j, ln in enumerate(lines):
+                self.text(ln, self.f_small, (226, 222, 214), center=(rect.centerx, rect.y + 214 + j * 28))
+            self.key(rect.centerx - 13, rect.bottom - 44, str(i + 1), 28, self.f_mid)
+        self.hints(W // 2, H - 60, [("1", "Di"), ("2", "Walter"), ("Enter", "Play"), ("Esc", "Back")])
+
     def stars(self, x, top):
         for i in range(3):
             a = self.t * 5 + i * math.tau / 3
@@ -734,11 +1084,13 @@ class Renderer:
             return
         if not g.dark:
             return
-        dark = pygame.Surface((W, H - HUD_H), pygame.SRCALPHA)
-        base = 238
+        dark = pygame.Surface((logic.COLS * TILE, logic.ROWS * TILE), pygame.SRCALPHA)
+        base = self.night
         dark.fill((5, 5, 15, base))
         if self.viewer == "cat":                    # online: you only see around yourself
             lights = [] if g.cat.hidden else [(g.cat, 110)]
+            if isinstance(g, story.StoryGame):          # Walter's glowing eyes
+                lights.append((g.fox, 46))
         elif self.viewer == "fox":
             lights = [(g.fox, 110)]
         else:
@@ -747,6 +1099,7 @@ class Renderer:
                 lights.append((g.cat, 110))
         lights += [(n, 85 if n.kind == "janis" else 55) for n in g.npcs]
         lights += [(f, 20) for f in g.fish]
+        lights += [(f, 22) for f in getattr(g, "snacks", [])]
         if STYLE["name"] == "manor":
             lights += [(Spot(*cell_center(c, r + 1)), 60) for c, r in manor.fireplaces()]
         steps = 6
@@ -757,8 +1110,8 @@ class Renderer:
                 pygame.draw.circle(dark, (5, 5, 15, a), (int(b.x), int(b.y)), r)
         self.screen.blit(dark, (0, HUD_H))
 
-    def draw_game(self, g, m, dt, state):
-        self.texts.clear()
+    def draw_world(self, g, m, dt):
+        """Everything on the map (not the top bar or the overlays)."""
         self.t += dt
         self.fx.update(dt)
         self.shake = max(0.0, self.shake - dt)
@@ -822,6 +1175,8 @@ class Renderer:
             ghost.set_alpha(int(life * 400))
             scr.blit(ghost, ghost.get_rect(midbottom=(int(x), int(y) + HUD_H + 12)))
 
+        if isinstance(g, story.StoryGame):
+            self.draw_story_items(g)
         # who is being carried in Janis's or Yolanta's arms?
         carried = {}
         for role, b in (("cat", g.cat), ("fox", g.fox)):
@@ -897,6 +1252,8 @@ class Renderer:
             img.set_alpha(int(255 * min(1.0, life * 2)))
             scr.blit(img, img.get_rect(center=(int(x), int(y) + HUD_H)))
         self.draw_darkness(g)
+        if isinstance(g, story.StoryGame):
+            self.draw_story_marks(g)
 
         for p in self.popups:
             p[3] -= dt
@@ -905,6 +1262,9 @@ class Renderer:
                 self.text(p[0], self.f_mid, p[4], center=(int(p[1]), int(p[2]) + HUD_H))
         self.popups = [p for p in self.popups if p[3] > 0]
 
+    def draw_game(self, g, m, dt, state):
+        self.texts.clear()
+        self.draw_world(g, m, dt)
         self.draw_hud(g, m)
 
         if state == "play" and g.countdown > 0:
@@ -919,7 +1279,7 @@ class Renderer:
                 icon = self.spr["cat_icon" if role == "cat" else "fox_icon"]
                 self.screen.blit(icon, icon.get_rect(midleft=(box.x + 40, y + 13)))
                 col = CAT_COL if role == "cat" else FOX_COL
-                self.text(f"{PLAYER[m.player_of(role)]}  {role.upper()}", self.f_mid, col, topleft=(box.x + 82, y + 1))
+                self.text(f"{PLAYER[m.player_of(role)]}  {'DI' if role == 'cat' else 'WALTER'}", self.f_mid, col, topleft=(box.x + 82, y + 1))
                 kx = box.x + 330
                 r = self.keys(kx, y, side["move"])
                 r = self.key(r.right + 14, y, side["names"][1])
@@ -940,11 +1300,11 @@ class Renderer:
     def draw_round_over(self, g, m):
         self.overlay(150)
         msg, col = {
-            "caught": ("THE FOX CAUGHT THE CAT!", FOX_COL),
-            "wardrobe": ("THE FOX SNIFFED OUT THE CAT!", FOX_COL),
-            "time": ("THE CAT GOT AWAY!", CAT_COL),
-            "fish": ("THE CAT GOT ALL THE FISH!", CAT_COL),
-            "hearts": ("THE BLACK CAT CHASED OFF THE FOX!", CAT_COL),
+            "caught": ("WALTER CAUGHT DI!", FOX_COL),
+            "wardrobe": ("WALTER SNIFFED OUT DI!", FOX_COL),
+            "time": ("DI GOT AWAY!", CAT_COL),
+            "fish": ("DI GOT ALL THE FISH!", CAT_COL),
+            "hearts": ("THE BLACK CAT CHASED OFF WALTER!", CAT_COL),
         }[g.reason]
         cy = H // 2
         self.text(msg, self.f_big, col, center=(W // 2, cy - 70))
@@ -1033,7 +1393,7 @@ class Renderer:
 
         # cat
         scr.blit(self.spr["cat_icon"], (10, 8))
-        r = self.text(f"CAT  {PLAYER[m.cat_player]}", self.f_mid, CAT_COL, topleft=(44, 6))
+        r = self.text(f"DI  {PLAYER[m.cat_player]}", self.f_mid, CAT_COL, topleft=(44, 6))
         for i in range(FISH_WIN):
             scr.blit(self.fish_icon if i < g.fish_got else self.fish_icon_dim, (r.right + 8 + i * 19, 12))
         if g.cat.hidden:
@@ -1067,7 +1427,7 @@ class Renderer:
         # fox
         rx = W - 290
         scr.blit(self.spr["fox_icon"], (rx, 8))
-        r = self.text(f"FOX  {PLAYER[1 - m.cat_player]}", self.f_mid, FOX_COL, topleft=(rx + 34, 6))
+        r = self.text(f"WALTER  {PLAYER[1 - m.cat_player]}", self.f_mid, FOX_COL, topleft=(rx + 34, 6))
         for i in range(FOX_HEARTS):
             img = self.spr["heart"] if i < g.fox.hearts else self.spr["heart_empty"]
             scr.blit(img, (r.right + 8 + i * 20, 8))
@@ -1108,7 +1468,7 @@ class Renderer:
         bob = math.sin(self.t * 2) * 3
         r = self.text("BLUE BLOOD", self.f_title, (120, 160, 255), center=(W // 2, 54 + bob))
         pygame.draw.line(scr, (230, 196, 90), (r.left + 10, r.bottom + 2), (r.right - 10, r.bottom + 2), 2)
-        self.text("The kitten runs, the fox chases. Roles swap every round. First to 3 wins.",
+        self.text("Di the kitten runs, Walter the fox chases. Roles swap every round. First to 3 wins.",
                   self.f_small, (226, 222, 214), center=(W // 2, 112))
 
         follow = CONTROLS["follow_role"]
@@ -1136,7 +1496,7 @@ class Renderer:
                 y += 25
 
         cw, ch, top = 556, 318, 136
-        role_card(pygame.Rect(W // 2 - cw - 12, top, cw, ch), "cat", "THE KITTEN",
+        role_card(pygame.Rect(W // 2 - cw - 12, top, cw, ch), "cat", "DI THE KITTEN",
                   ("Collect 5 fish" if SETTINGS["timer"] is None
                    else f"Survive {timer_label(SETTINGS['timer'])} or collect 5 fish"),
                   [("move", "Run"), ("action", "Door, vase or wardrobe"), ("perk", "Call the black cat")],
@@ -1171,7 +1531,8 @@ class Renderer:
         self.hints(W // 2, y, [("R", f"Timer: {timer_label(SETTINGS['timer'])}"), ("T", f"Style: {style}"),
                                ("C", f"Keys {keys_mode}"), ("F11", "Fullscreen")],
                    self.f_small, 24)
-        self.hints(W // 2, H - 44, [("Enter", "Play on this computer"), ("O", "Play online")], self.f_mid, 32)
+        self.hints(W // 2, H - 44, [("Enter", "Play together"), ("O", "Play online"), ("S", "Stories")],
+                   self.f_mid, 32)
 
 def draw_online(rnd, dt, addr, editing, mode, code, msg):
     """The "Play online" screen."""
@@ -1295,6 +1656,7 @@ async def main():
     addr, editing, mode, code, msg = load_server(), False, None, "", ""
     addr_backup = addr
     last_sent, send_timer, net_round = None, 0.0, None
+    sgame, story_sel, story_paused = None, 0, False
 
     while True:
         dt = min(clock.tick(60) / 1000.0, 0.05)
@@ -1318,6 +1680,8 @@ async def main():
                 held.clear()
 
         if state == "menu":
+            if pygame.KSCAN_S in keys_down:
+                state = "stories"
             if pygame.KSCAN_O in keys_down:
                 state, editing, mode, code, msg = "online", False, None, "", ""
                 typed = ""
@@ -1349,6 +1713,38 @@ async def main():
             elif pygame.KSCAN_ESCAPE in keys_down:
                 state = "menu"
             rnd.draw_game(game, match, 0, state)
+        elif state == "stories":
+            if pygame.KSCAN_1 in keys_down or pygame.KSCAN_LEFT in keys_down or pygame.KSCAN_A in keys_down:
+                story_sel = 0
+            if pygame.KSCAN_2 in keys_down or pygame.KSCAN_RIGHT in keys_down or pygame.KSCAN_D in keys_down:
+                story_sel = 1
+            if pygame.KSCAN_RETURN in keys_down or pygame.KSCAN_1 in keys_down or pygame.KSCAN_2 in keys_down:
+                sgame = story.StoryGame("di" if story_sel == 0 else "walter")
+                rnd.reset()
+                rnd.cam = None
+                story_paused = False
+                state = "story"
+            elif pygame.KSCAN_ESCAPE in keys_down:
+                state = "menu"
+            if state == "stories":
+                rnd.draw_stories_menu(dt, story_sel)
+        elif state == "story":
+            if sgame.result:
+                if pygame.KSCAN_RETURN in keys_down:
+                    sgame = story.StoryGame(sgame.mode)
+                    rnd.reset()
+                    rnd.cam = None
+                elif pygame.KSCAN_ESCAPE in keys_down:
+                    state = "menu"
+            elif pygame.KSCAN_P in keys_down or (pygame.KSCAN_ESCAPE in keys_down and not story_paused):
+                story_paused = not story_paused
+            elif pygame.KSCAN_ESCAPE in keys_down and story_paused:
+                state = "menu"
+            if state == "story":
+                if not story_paused:
+                    sgame.step(dt, online_input(held, keys_down))
+                    rnd.handle_events(sgame)
+                rnd.draw_story(sgame, 0 if story_paused else dt, "pause" if story_paused else "play")
         elif state == "online":
             if editing:
                 if pygame.KSCAN_BACKSPACE in keys_down:

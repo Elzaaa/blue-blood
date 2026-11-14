@@ -15,6 +15,7 @@ import time
 
 import websockets
 
+import levels
 import logic
 import net
 from logic import Game
@@ -47,7 +48,7 @@ class Room:
         self.cat_player = 0
         self.round = 1
         self.last = None
-        self.level = random.choice(list(logic.LEVELS))
+        self.level = random.choice(levels.PLAYABLE)
 
     def start_round(self):
         if self.game is None:
@@ -61,11 +62,11 @@ class Room:
         if self.state == "over":
             self.cat_player = 1 - self.cat_player
             self.round += 1
-            self.level = random.choice([n for n in logic.LEVELS if n != self.level])
+            self.level = random.choice([n for n in levels.PLAYABLE if n != self.level])
             self.start_round()
         elif self.state == "done":
             self.wins, self.round, self.cat_player, self.last = [0, 0], 1, 0, None
-            self.level = random.choice(list(logic.LEVELS))
+            self.level = random.choice(levels.PLAYABLE)
             self.start_round()
 
     def meta(self, idx):
